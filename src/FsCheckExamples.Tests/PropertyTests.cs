@@ -1,10 +1,13 @@
+using System.Runtime.CompilerServices;
+
 namespace FsCheckExamples.Tests;
 
 /// <summary>
 /// One test. Each property is a static predicate over a computed result; the test
 /// computes results from a generated <see cref="Scenario"/>, labels each predicate
-/// with its own name, and chains them with And. On failure FsCheck throws and
-/// reports the labels of the failing properties plus the counterexample.
+/// with its own method name (via CallerArgumentExpression in Labeled), and chains
+/// them with And. On failure FsCheck throws and reports the failing labels plus the
+/// counterexample.
 /// </summary>
 public class PropertyTests
 {
@@ -21,16 +24,16 @@ public class PropertyTests
             var reversedTwice = s.Xs.Reverse().Reverse().ToArray();
             var sorted = s.Xs.Order().ToArray();
 
-            return Person_age_is_within_bounds(s.Person).Label(nameof(Person_age_is_within_bounds))
-                .And(Person_email_contains_lowercased_name(s.Person).Label(nameof(Person_email_contains_lowercased_name)))
-                .And(Person_name_is_capitalized(s.Person).Label(nameof(Person_name_is_capitalized)))
-                .And(Money_add_is_commutative(sumAB, sumBA).Label(nameof(Money_add_is_commutative)))
-                .And(Money_add_zero_is_identity(s.Money, plusZero).Label(nameof(Money_add_zero_is_identity)))
-                .And(Money_add_rejects_currency_mismatch(s.Money, s.OtherMoney, mismatch).Label(nameof(Money_add_rejects_currency_mismatch)))
-                .And(DateRange_contains_its_endpoints(s.Range).Label(nameof(DateRange_contains_its_endpoints)))
-                .And(Reverse_twice_is_identity(s.Xs, reversedTwice).Label(nameof(Reverse_twice_is_identity)))
-                .And(Sort_is_ordered(sorted).Label(nameof(Sort_is_ordered)))
-                .And(Sort_is_a_permutation(s.Xs, sorted).Label(nameof(Sort_is_a_permutation)));
+            return Labeled(Person_age_is_within_bounds(s.Person))
+                .And(Labeled(Person_email_contains_lowercased_name(s.Person)))
+                .And(Labeled(Person_name_is_capitalized(s.Person)))
+                .And(Labeled(Money_add_is_commutative(sumAB, sumBA)))
+                .And(Labeled(Money_add_zero_is_identity(s.Money, plusZero)))
+                .And(Labeled(Money_add_rejects_currency_mismatch(s.Money, s.OtherMoney, mismatch)))
+                .And(Labeled(DateRange_contains_its_endpoints(s.Range)))
+                .And(Labeled(Reverse_twice_is_identity(s.Xs, reversedTwice)))
+                .And(Labeled(Sort_is_ordered(sorted)))
+                .And(Labeled(Sort_is_a_permutation(s.Xs, sorted)));
         }));
 
     // ---- Properties: pure predicates over results ----
@@ -58,6 +61,16 @@ public class PropertyTests
 
     public static bool Sort_is_a_permutation(int[] xs, int[] sorted) =>
         xs.CountBy(x => x).OrderBy(g => g.Key).SequenceEqual(sorted.CountBy(x => x).OrderBy(g => g.Key));
+
+    /// <summary>
+    /// Converts a property result to a <see cref="Property"/> labeled with the name of the
+    /// method that produced it, taken from the call site: Labeled(Foo(x)) -> label "Foo".
+    /// </summary>
+    private static Property Labeled(bool result, [CallerArgumentExpression(nameof(result))] string expression = "")
+    {
+        var paren = expression.IndexOf('(');
+        return result.Label(paren > 0 ? expression[..paren].Trim() : expression);
+    }
 
     private static Exception? Try(Action a)
     {
