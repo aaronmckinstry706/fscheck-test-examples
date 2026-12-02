@@ -54,4 +54,14 @@ public static class Generators
     /// <summary>Int lists with FsCheck's default shrinker for lists.</summary>
     public static Arbitrary<int[]> IntArray() =>
         ArbMap.Default.ArbFor<int[]>();
+
+    public static Arbitrary<Scenario> Scenario() =>
+        (from person in Person().Generator
+         from money in Money().Generator
+         from other in Money().Generator
+         from pair in SameCurrencyPair().Generator
+         from range in DateRange().Generator
+         from xs in IntArray().Generator
+         select new Scenario(person, money, other, pair, range, xs))
+        .ToArbitrary();
 }

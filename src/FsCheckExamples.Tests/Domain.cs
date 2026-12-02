@@ -18,3 +18,12 @@ public sealed record DateRange(DateOnly Start, DateOnly End)
     public int Days => End.DayNumber - Start.DayNumber;
     public bool Contains(DateOnly d) => d >= Start && d <= End;
 }
+
+/// <summary>Composite generated input: one instance feeds every property in the single test.</summary>
+public sealed record Scenario(
+    Person Person,
+    Money Money,
+    Money OtherMoney,
+    (Money A, Money B) SameCurrency,
+    DateRange Range,
+    int[] Xs);
