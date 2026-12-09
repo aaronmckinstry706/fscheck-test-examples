@@ -1,80 +1,83 @@
-using System.Runtime.CompilerServices;
-
 namespace FsCheckExamples.Tests;
 
 /// <summary>
-/// One test. Each property is a static predicate over a computed result; the test
-/// computes results from a generated <see cref="Scenario"/>, labels each predicate
-/// with its own method name (via CallerArgumentExpression in Labeled), and chains
-/// them with And. On failure FsCheck throws and reports the failing labels plus the
-/// counterexample.
+/// Each property is a static method (Checks c, inputs...) that runs the computation under test
+/// and asserts on it. One generated test runs them all; a failure lists every failing check and
+/// a replay command (FsCheck seed) that reruns exactly that case.
 /// </summary>
 public class PropertyTests
 {
     [Fact]
     public void All_properties_hold() =>
-        Check.QuickThrowOnFailure(Prop.ForAll(Generators.Scenario(), s =>
+        Properties.ForAll(Generators.Scenario(), (c, s) =>
         {
-            // Computations under test.
-            var (a, b) = s.SameCurrency;
-            var sumAB = a.Add(b);
-            var sumBA = b.Add(a);
-            var plusZero = s.Money.Add(s.Money with { Amount = 0m });
-            var mismatch = Try(() => s.Money.Add(s.OtherMoney));
-            var reversedTwice = s.Xs.Reverse().Reverse().ToArray();
-            var sorted = s.Xs.Order().ToArray();
+            c.Run(Person_age_is_within_bounds, s.Person);
+            c.Run(Person_email_contains_lowercased_name, s.Person);
+            c.Run(Person_name_is_capitalized, s.Person);
+            c.Run(Money_add_is_commutative, s.SameCurrency.A, s.SameCurrency.B);
+            c.Run(Money_add_zero_is_identity, s.Money);
+            c.Run(Money_add_rejects_currency_mismatch, s.Money, s.OtherMoney);
+            c.Run(DateRange_contains_its_endpoints, s.Range);
+            c.Run(Reverse_twice_is_identity, s.Xs);
+            c.Run(Sort_is_ordered, s.Xs);
+            c.Run(Sort_is_a_permutation, s.Xs);
+        });
 
-            return Labeled(Person_age_is_within_bounds(s.Person))
-                .And(Labeled(Person_email_contains_lowercased_name(s.Person)))
-                .And(Labeled(Person_name_is_capitalized(s.Person)))
-                .And(Labeled(Money_add_is_commutative(sumAB, sumBA)))
-                .And(Labeled(Money_add_zero_is_identity(s.Money, plusZero)))
-                .And(Labeled(Money_add_rejects_currency_mismatch(s.Money, s.OtherMoney, mismatch)))
-                .And(Labeled(DateRange_contains_its_endpoints(s.Range)))
-                .And(Labeled(Reverse_twice_is_identity(s.Xs, reversedTwice)))
-                .And(Labeled(Sort_is_ordered(sorted)))
-                .And(Labeled(Sort_is_a_permutation(s.Xs, sorted)));
-        }));
+    // ---- Code under test (stand-in) ----
+    static int[] Sort(int[] xs) => xs.Order().ToArray();
 
-    // ---- Properties: pure predicates over results ----
+    // ---- Properties ----
 
-    public static bool Person_age_is_within_bounds(Person p) => p.Age is >= 0 and <= 120;
+    static void Person_age_is_within_bounds(Checks c, Person p) =>
+        c.That(p.Age is >= 0 and <= 120, $"Age={p.Age}");
 
-    public static bool Person_email_contains_lowercased_name(Person p) =>
-        p.Email.StartsWith(p.Name.ToLowerInvariant() + "@", StringComparison.Ordinal);
+    static void Person_email_contains_lowercased_name(Checks c, Person p) =>
+        c.That(p.Email.StartsWith(p.Name.ToLowerInvariant() + "@", StringComparison.Ordinal),
+               $"Name={p.Name}, Email={p.Email}");
 
-    public static bool Person_name_is_capitalized(Person p) => char.IsUpper(p.Name[0]);
+    static void Person_name_is_capitalized(Checks c, Person p) =>
+        c.That(p.Name.Length > 0 && char.IsUpper(p.Name[0]), $"Name={Checks.Show(p.Name)}");
 
-    public static bool Money_add_is_commutative(Money ab, Money ba) => ab == ba;
+    static void Money_add_is_commutative(Checks c, Money a, Money b) => c.Equal(a.Add(b), b.Add(a));
 
-    public static bool Money_add_zero_is_identity(Money m, Money mPlusZero) => mPlusZero == m;
+    static void Money_add_zero_is_identity(Checks c, Money m) => c.Equal(m, m.Add(m with { Amount = 0m }));
 
-    public static bool Money_add_rejects_currency_mismatch(Money a, Money b, Exception? thrown) =>
-        a.Currency == b.Currency ? thrown is null : thrown is InvalidOperationException;
-
-    public static bool DateRange_contains_its_endpoints(DateRange r) =>
-        r.Contains(r.Start) && r.Contains(r.End) && r.Days >= 0;
-
-    public static bool Reverse_twice_is_identity(int[] xs, int[] reversedTwice) => reversedTwice.SequenceEqual(xs);
-
-    public static bool Sort_is_ordered(int[] sorted) => sorted.Zip(sorted.Skip(1)).All(p => p.First <= p.Second);
-
-    public static bool Sort_is_a_permutation(int[] xs, int[] sorted) =>
-        xs.CountBy(x => x).OrderBy(g => g.Key).SequenceEqual(sorted.CountBy(x => x).OrderBy(g => g.Key));
-
-    /// <summary>
-    /// Converts a property result to a <see cref="Property"/> labeled with the name of the
-    /// method that produced it, taken from the call site: Labeled(Foo(x)) -> label "Foo".
-    /// </summary>
-    private static Property Labeled(bool result, [CallerArgumentExpression(nameof(result))] string expression = "")
+    static void Money_add_rejects_currency_mismatch(Checks c, Money a, Money b)
     {
-        var paren = expression.IndexOf('(');
-        return result.Label(paren > 0 ? expression[..paren].Trim() : expression);
+        Exception? thrown = null;
+        try { a.Add(b); } catch (Exception e) { thrown = e; }
+        if (a.Currency == b.Currency)
+            c.That(thrown is null, $"same currency {a.Currency} but threw {thrown?.GetType().Name}");
+        else
+            c.That(thrown is InvalidOperationException, $"{a.Currency} + {b.Currency} threw {thrown?.GetType().Name ?? "nothing"}");
     }
 
-    private static Exception? Try(Action a)
+    static void DateRange_contains_its_endpoints(Checks c, DateRange r)
     {
-        try { a(); return null; }
-        catch (Exception e) { return e; }
+        c.That(r.Contains(r.Start), $"Start={r.Start:O}");
+        c.That(r.Contains(r.End), $"End={r.End:O}");
+        c.That(r.Days >= 0, $"Days={r.Days}");
+    }
+
+    static void Reverse_twice_is_identity(Checks c, int[] xs) =>
+        c.SequenceEqual(xs, xs.Reverse().Reverse().ToArray());
+
+    static void Sort_is_ordered(Checks c, int[] xs)
+    {
+        var sorted = Sort(xs);
+        for (var i = 1; i < sorted.Length; i++)
+            if (!c.That(sorted[i - 1] <= sorted[i], $"sorted={Checks.Show(sorted)}, i={i}"))
+                break;
+    }
+
+    static void Sort_is_a_permutation(Checks c, int[] xs)
+    {
+        var sorted = Sort(xs);
+        var before = xs.CountBy(x => x).ToDictionary();
+        var after = sorted.CountBy(x => x).ToDictionary();
+        var missing = before.Where(kv => after.GetValueOrDefault(kv.Key) < kv.Value).Select(kv => kv.Key).ToArray();
+        var extra = after.Where(kv => before.GetValueOrDefault(kv.Key) < kv.Value).Select(kv => kv.Key).ToArray();
+        c.That(missing.Length == 0 && extra.Length == 0,
+               $"sorted={Checks.Show(sorted)}, missing {Checks.Show(missing)}, extra {Checks.Show(extra)}");
     }
 }

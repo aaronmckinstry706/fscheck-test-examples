@@ -3,7 +3,16 @@
 .NET 10 xUnit test library (`FsCheckExamples.Tests.dll`) using FsCheck 3 property tests.
 
 - `Generators.cs` — static class of `Arbitrary<T>` factories built from `Gen` combinators.
-- `PropertyTests.cs` — one `[Fact]`: generates a `Scenario`, computes results, passes each to a static `bool` property, `Labeled(prop(...))` (label = method name via `CallerArgumentExpression`), chains with `.And(...)`, runs via `Check.QuickThrowOnFailure`.
+- `PropertyTests.cs` — one `[Fact]`: generates a `Scenario` and runs each property via `c.Run(Prop, inputs...)`. Properties are static `(Checks c, inputs...)` methods that run the code under test and assert with `c.That` / `c.Equal` / `c.SequenceEqual`.
+- `Checks.cs` — assertion collector + `Properties.ForAll`. Every failing check is reported (property name, file:line, expression, detail values); exceptions are isolated per property. No input dump: the report ends with a replay command:
+
+  ```
+  1 check(s) failed:
+  - Person_age_is_within_bounds at PropertyTests.cs:32: p.Age is >= 0 and <= 100  | Age=110
+  Replay: FSCHECK_REPLAY=6764253124565597324,7514813162827269279,4 dotnet test --filter "FullyQualifiedName~All_properties_hold"
+  ```
+
+  `FSCHECK_REPLAY=seed,gamma,size` reruns exactly that one case. Seeds are valid only while the generators are unchanged.
 - `Domain.cs` — sample types under test.
 
 ```
